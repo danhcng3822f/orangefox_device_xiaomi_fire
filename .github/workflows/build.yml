@@ -61,11 +61,12 @@ jobs:
             /var/cache/apt/archives/* || true
           sudo apt-get clean || true
 
-          if sudo modprobe zram 2>/dev/null && [ -e /sys/block/zram0/disksize ]; then
-            echo zstd | sudo tee /sys/block/zram0/comp_algorithm >/dev/null 2>&1 || true
-            echo 12G | sudo tee /sys/block/zram0/disksize >/dev/null
-            sudo mkswap /dev/zram0 >/dev/null
-            sudo swapon -p 100 /dev/zram0
+          swapon --show || true
+          if command -v zramctl >/dev/null 2>&1; then
+            ZDEV=$(sudo zramctl --find --size 12G --algorithm zstd 2>/dev/null || sudo zramctl --find --size 12G 2>/dev/null || true)
+            if [ -n "$ZDEV" ]; then
+              sudo mkswap "$ZDEV" >/dev/null && sudo swapon -p 100 "$ZDEV" || true
+            fi
           fi
           sudo fallocate -l 6G /swapfile_build
           sudo chmod 600 /swapfile_build
