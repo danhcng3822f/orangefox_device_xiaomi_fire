@@ -1,0 +1,8 @@
+# Logging
+persist.logd.size=16M
+
+# FUSE passthrough
+persist.sys.fuse.passthrough.enable=true
+
+# Charger suspend
+ro.charger.enable_suspend=1

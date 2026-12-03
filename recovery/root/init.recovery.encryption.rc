@@ -1,0 +1,98 @@
+# Copyright (C) 2026 The OrangeFox Recovery Project
+# SPDX-License-Identifier: GPL-3.0-only
+
+# Microtrust Beanpod TEE daemon (UUID args captured from live fire /vendor/etc/init/microtrust.rc)
+service teei_daemon /vendor/bin/teei_daemon \
+    -r 020b0000000000000000000000000000 \
+    -r 020f0000000000000000000000000000 \
+    -r 06090000000000000000000000000000 \
+    -r 05120000000000000000000000000000 \
+    -r 40188311faf343488db888ad39496f9a \
+    -r 07060000000000000000000000007169 \
+    -r 9073f03a9618383bb1856eb3f990babd \
+    -r 08050000000000000000000000003419 \
+    -r 5020170115e016302017012521300000 \
+    -r 0f5eed3c3b5a47afacca69a84bf0efad \
+    -r 07407000000000000000000000000000 \
+    -r 05160000000000000000000000000000 \
+    -r 91dba524a6e24909acc48abd7163121a \
+    -t 08030000000000000000000000000000 \
+    -t 85f630e0f0964c5fa2cc268ce04e3da3 \
+    -t 98fb95bcb4bf42d26473eae48690d7ea \
+    -t 7b66512021214487ba710a51d7ea78fe \
+    -t 09010000000000000000000000000000
+    user root
+    group root
+    setenv LD_LIBRARY_PATH /vendor/lib64:/vendor/lib64/hw:/system/lib64
+    disabled
+    seclabel u:r:recovery:s0
+
+service vendor.keymaster-4-1-beanpod /vendor/bin/hw/android.hardware.keymaster@4.1-service.beanpod
+    interface android.hardware.keymaster@4.0::IKeymasterDevice default
+    interface android.hardware.keymaster@4.1::IKeymasterDevice default
+    user root
+    group root
+    setenv LD_LIBRARY_PATH /vendor/lib64:/vendor/lib64/hw:/system/lib64
+    disabled
+    seclabel u:r:recovery:s0
+
+service vendor.gatekeeper /vendor/bin/hw/android.hardware.gatekeeper-service.beanpod
+    interface aidl android.hardware.gatekeeper.IGatekeeper/default
+    user root
+    group root
+    setenv LD_LIBRARY_PATH /vendor/lib64:/vendor/lib64/hw:/system/lib64
+    disabled
+    seclabel u:r:recovery:s0
+
+on fs
+    mkdir /mnt/vendor/persist 0771 system system
+    wait /dev/block/by-name/persist 5
+    mount ext4 /dev/block/by-name/persist /mnt/vendor/persist rw
+    mkdir /mnt/vendor/persist/rpmb 0771 system system
+    mkdir /persist 0771 system system
+    mkdir /persist/rpmb 0771 system system
+    mkdir /vendor/persist 0771 system system
+    mkdir /vendor/persist/rpmb 0771 system system
+
+    wait /dev/teei_config 5
+    chmod 0660 /dev/teei_client
+    chmod 0660 /dev/teei_config
+    chmod 0666 /dev/isee_tee0
+    chmod 0660 /dev/tz_vfs
+    chmod 0660 /dev/teei_fp
+    chmod 0660 /dev/ut_keymaster
+    chmod 0660 /dev/0:0:0:49476
+    chmod 0660 /dev/rpmb0
+    chmod 0660 /dev/mmcblk0rpmb
+    chmod 0660 /dev/emmcrpmb0
+    chmod 0660 /dev/utr_tui
+
+    start teei_daemon
+
+on property:vendor.soter.teei.init=INIT_OK
+    start vendor.keymaster-4-1-beanpod
+    start vendor.gatekeeper
+
+on property:twrp.all.users.decrypted=true
+    stop vendor.gatekeeper
+    stop vendor.keymaster-4-1-beanpod
+    stop teei_daemon
+    umount /mnt/vendor/persist
+
+on property:twrp.decrypt.done=true && property:twrp.user.999.decrypt=0
+    stop vendor.gatekeeper
+    stop vendor.keymaster-4-1-beanpod
+    stop teei_daemon
+    umount /mnt/vendor/persist
+
+on property:of_decryption_failed=true
+    stop vendor.gatekeeper
+    stop vendor.keymaster-4-1-beanpod
+    stop teei_daemon
+    umount /mnt/vendor/persist
+
+on property:ro.twrp.fastbootd=1
+    stop vendor.gatekeeper
+    stop vendor.keymaster-4-1-beanpod
+    stop teei_daemon
+    umount /mnt/vendor/persist

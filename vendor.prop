@@ -1,0 +1,3 @@
+# Microtrust Beanpod TEE
+ro.hardware.gatekeeper=beanpod
+ro.hardware.kmsetkey=beanpod

@@ -1,0 +1,26 @@
+# Copyright (C) 2026 The OrangeFox Recovery Project
+# SPDX-License-Identifier: GPL-3.0-only
+
+#<src>                                  <mnt_point>            <type>  <mnt_flags and options>                                                                                             <fs_mgr_flags>
+# Logical partitions
+system                                  /system                erofs   ro                                                                                                                   wait,slotselect,avb=vbmeta_system,logical,avb_keys=/avb/q-gsi.avbpubkey:/avb/r-gsi.avbpubkey:/avb/s-gsi.avbpubkey
+system                                  /system                ext4    ro,barrier=1                                                                                                         wait,slotselect,avb=vbmeta_system,logical,avb_keys=/avb/q-gsi.avbpubkey:/avb/r-gsi.avbpubkey:/avb/s-gsi.avbpubkey
+system_ext                              /system_ext            erofs   ro                                                                                                                   wait,slotselect,avb=vbmeta_system,logical,avb_keys=/avb/q-gsi.avbpubkey:/avb/r-gsi.avbpubkey:/avb/s-gsi.avbpubkey
+system_ext                              /system_ext            ext4    ro,barrier=1                                                                                                         wait,slotselect,avb=vbmeta_system,logical,avb_keys=/avb/q-gsi.avbpubkey:/avb/r-gsi.avbpubkey:/avb/s-gsi.avbpubkey
+vendor                                  /vendor                erofs   ro                                                                                                                   wait,slotselect,avb,logical
+vendor                                  /vendor                ext4    ro,barrier=1                                                                                                         wait,slotselect,avb,logical
+product                                 /product               erofs   ro                                                                                                                   wait,slotselect,avb,logical
+product                                 /product               ext4    ro,barrier=1                                                                                                         wait,slotselect,avb,logical
+vendor_dlkm                             /vendor_dlkm           erofs   ro                                                                                                                   wait,slotselect,avb,logical
+vendor_dlkm                             /vendor_dlkm           ext4    ro,barrier=1                                                                                                         wait,slotselect,avb,logical
+odm_dlkm                                /odm_dlkm              erofs   ro                                                                                                                   wait,slotselect,avb,logical
+odm_dlkm                                /odm_dlkm              ext4    ro,barrier=1                                                                                                         wait,slotselect,avb,logical
+system_dlkm                             /system_dlkm           erofs   ro                                                                                                                   wait,slotselect,avb,logical
+system_dlkm                             /system_dlkm           ext4    ro,barrier=1                                                                                                         wait,slotselect,avb,logical
+
+# Physical partitions (md_udc is /metadata on MediaTek fire; FBE v2 inlinecrypt without wrappedkey)
+/dev/block/by-name/md_udc               /metadata              ext4    noatime,nosuid,nodev,discard                                                                                         wait,check,formattable
+/dev/block/by-name/userdata             /data                  f2fs    noatime,nosuid,nodev,discard,noflush_merge,fsync_mode=nobarrier,reserve_root=134217,resgid=1065,inlinecrypt           wait,check,formattable,quota,latemount,readahead_size_kb=128,reservedsize=128m,checkpoint=fs,fileencryption=aes-256-xts:aes-256-cts:v2
+/dev/block/by-name/rescue               /cache                 ext4    noatime,nosuid,nodev,noauto_da_alloc,discard                                                                           wait,check,formattable
+/dev/block/by-name/persist              /mnt/vendor/persist    ext4    noatime,nosuid,nodev,noauto_da_alloc,commit=1,nodelalloc                                                               wait,check
+/dev/block/by-name/misc                 /misc                  emmc    defaults                                                                                                             defaults

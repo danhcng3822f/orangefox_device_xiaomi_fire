@@ -1,0 +1,46 @@
+# Copyright (C) 2026 The OrangeFox Recovery Project
+# SPDX-License-Identifier: GPL-3.0-only
+
+# mount point           fstype  device                                device2                 flags
+# Logical partitions
+/system_ext             ext4    system_ext                                                    flags=display="System EXT";logical;slotselect
+/system_ext             erofs   system_ext                                                    flags=display="System EXT";logical;slotselect
+/vendor_dlkm            ext4    vendor_dlkm                                                   flags=display="Vendor DLKM";logical;slotselect
+/vendor_dlkm            erofs   vendor_dlkm                                                   flags=display="Vendor DLKM";logical;slotselect
+/system_dlkm            ext4    system_dlkm                                                   flags=display="System DLKM";logical;slotselect
+/system_dlkm            erofs   system_dlkm                                                   flags=display="System DLKM";logical;slotselect
+/odm_dlkm               ext4    odm_dlkm                                                      flags=display="ODM DLKM";logical;slotselect
+/odm_dlkm               erofs   odm_dlkm                                                      flags=display="ODM DLKM";logical;slotselect
+
+# Boot & Recovery (vendor_boot)
+/boot                   emmc    /dev/block/by-name/boot                                       flags=display="Boot";backup=1;slotselect;flashimg=1
+/vendor_boot            emmc    /dev/block/by-name/vendor_boot                                flags=display="Vendor-Boot";backup=1;slotselect;flashimg=1
+/dtbo                   emmc    /dev/block/by-name/dtbo                                       flags=display="DTBO";backup=1;slotselect;flashimg=1
+
+# AVB / VBMeta
+/vbmeta                 emmc    /dev/block/by-name/vbmeta                                     flags=display="VBMeta";backup=1;slotselect;flashimg=1
+/vbmeta_system          emmc    /dev/block/by-name/vbmeta_system                              flags=display="VBMeta System";backup=1;slotselect;flashimg=1
+/vbmeta_vendor          emmc    /dev/block/by-name/vbmeta_vendor                              flags=display="VBMeta Vendor";backup=1;slotselect;flashimg=1
+
+# Metadata & Cache (md_udc -> /metadata, rescue -> /cache)
+/metadata               ext4    /dev/block/by-name/md_udc                                     flags=display="Metadata";backup=1;wipeduringfactoryreset
+/cache                  ext4    /dev/block/by-name/rescue                                     flags=display="Cache";formattable;wipeduringfactoryreset
+
+# Persist & Calibration / IMEI / NVRAM
+/persist                ext4    /dev/block/by-name/persist                                    flags=display="Persist";backup=0
+/persist_image          emmc    /dev/block/by-name/persist                                    flags=display="Persist Image";backup=1;flashimg=1
+/nvram                  emmc    /dev/block/by-name/nvram                                      flags=display="NVRAM";backup=1
+/nvdata                 ext4    /dev/block/by-name/nvdata                                     flags=display="NVData";backup=1;subpartitionof=/nvram
+/nvcfg                  ext4    /dev/block/by-name/nvcfg                                      flags=display="NVCfg";backup=1;subpartitionof=/nvram
+/protect_f              ext4    /dev/block/by-name/protect1                                   flags=display="Protect1";backup=1;subpartitionof=/nvram
+/protect_s              ext4    /dev/block/by-name/protect2                                   flags=display="Protect2";backup=1;subpartitionof=/nvram
+/proinfo                emmc    /dev/block/by-name/proinfo                                    flags=display="Proinfo";backup=1;subpartitionof=/nvram
+
+# Other partitions
+/misc                   emmc    /dev/block/by-name/misc
+/frp                    emmc    /dev/block/by-name/frp
+
+# Storage
+/storage                auto    /data/media/0                                                 flags=display="Internal Storage";backup=1;usermrf;fsflags="bind,utf8";removable
+/external_sd            auto    /dev/block/mmcblk1p1                  /dev/block/mmcblk1      flags=display="MicroSD";storage;wipeingui;removable
+/usb_otg                auto    /dev/block/sda1                       /dev/block/sda          flags=display="USB-OTG";fsflags="utf8,sync";storage;wipeingui;removable
