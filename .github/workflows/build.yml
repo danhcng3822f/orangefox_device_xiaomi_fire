@@ -170,7 +170,11 @@ jobs:
           fi
 
           rm -f /tmp/disk_watchdog_triggered
-          nice -n 10 ionice -c 2 -n 7 mka -j2 adbd vendorbootimage &
+          (
+            renice -n 10 "$BASHPID" >/dev/null 2>&1 || true
+            ionice -c 2 -n 7 -p "$BASHPID" >/dev/null 2>&1 || true
+            mka -j2 adbd vendorbootimage
+          ) &
           MKA_PID=$!
 
           (
