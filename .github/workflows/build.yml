@@ -1,0 +1,174 @@
+name: Build OrangeFox Recovery (fox_16.0)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: OrangeFox build type
+        required: true
+        default: Unofficial
+        type: choice
+        options:
+          - Unofficial
+          - Beta
+      create_release:
+        description: Create a GitHub Release with build artifacts
+        required: false
+        default: false
+        type: boolean
+      fox_branch:
+        description: OrangeFox manifest branch
+        required: true
+        default: fox_16.0
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build OrangeFox for Redmi 12 4G (fire)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Maximize disk space and configure output directory
+        run: |
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost \
+            /usr/local/.ghcup || true
+          docker system prune -af || true
+          sudo apt-get clean || true
+
+          echo "WORK_DIR=$HOME/fox" >> "$GITHUB_ENV"
+          MNT_AVAIL_KB=$(df -Pk /mnt | awk 'NR==2 {print $4}')
+          if [ -n "$MNT_AVAIL_KB" ] && [ "$MNT_AVAIL_KB" -ge 14680064 ]; then
+            sudo mkdir -p /mnt/out
+            sudo chown -R "$(id -u):$(id -g)" /mnt/out
+            echo "OUT_DIR=/mnt/out" >> "$GITHUB_ENV"
+          fi
+          df -h
+
+      - name: Install build dependencies and repo tool
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            git-core gnupg flex bison build-essential zip curl zlib1g-dev \
+            libc6-dev-i386 x11proto-core-dev libx11-dev lib32z1-dev \
+            libgl1-mesa-dev libxml2-utils xsltproc unzip fontconfig \
+            python3 python-is-python3 cpio lz4 zstd bc rsync aria2 binutils
+          sudo curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o /usr/local/bin/repo
+          sudo chmod +x /usr/local/bin/repo
+
+      - name: Checkout device tree
+        uses: actions/checkout@v4
+        with:
+          path: dt
+
+      - name: Sync OrangeFox ${{ inputs.fox_branch }} manifest
+        run: |
+          mkdir -p "$WORK_DIR"
+          cd "$WORK_DIR"
+          git config --global user.name "danhcng3822f"
+          git config --global user.email "215089747+danhcng3822f@users.noreply.github.com"
+          git config --global color.ui false
+          repo init --depth=1 --no-repo-verify \
+            -u https://gitlab.com/OrangeFox/Manifest.git \
+            -b "${{ inputs.fox_branch }}" \
+            -g default,-mips,-darwin,-notdefault
+          repo sync -c --no-clone-bundle --no-tags --optimized-fetch --prune --force-sync -j"$(nproc --all)"
+
+      - name: Stage device tree, fire-kernel, and vendor blobs
+        run: |
+          mkdir -p "$WORK_DIR/device/xiaomi"
+          rm -rf "$WORK_DIR/device/xiaomi/fire" "$WORK_DIR/device/xiaomi/fire-kernel" /tmp/vendor_xiaomi_fire
+          cp -a "${GITHUB_WORKSPACE}/dt" "$WORK_DIR/device/xiaomi/fire"
+          git clone --depth=1 -b 16.0 https://github.com/crdroidandroid/android_device_xiaomi_fire-kernel.git "$WORK_DIR/device/xiaomi/fire-kernel"
+          git clone --depth=1 -b 16.0-gki https://github.com/crdroidandroid/proprietary_vendor_xiaomi_fire.git /tmp/vendor_xiaomi_fire
+
+          python3 "$WORK_DIR/device/xiaomi/fire/scripts/prepare_prebuilts.py" \
+            --kernel-dir "$WORK_DIR/device/xiaomi/fire-kernel" \
+            --vendor-dir /tmp/vendor_xiaomi_fire \
+            --device-dir "$WORK_DIR/device/xiaomi/fire"
+
+          if [ ! -f "$WORK_DIR/external/avb/test/data/testkey_rsa4096.pem" ]; then
+            echo "ERROR: Missing external/avb/test/data/testkey_rsa4096.pem in synced OrangeFox tree!" >&2
+            ls -la "$WORK_DIR/external/avb/test/data/" || true
+            exit 1
+          fi
+
+          rm -rf /tmp/vendor_xiaomi_fire "$WORK_DIR/.repo"
+          df -h
+
+      - name: Compile OrangeFox (vendorbootimage)
+        run: |
+          cd "$WORK_DIR"
+          export ALLOW_MISSING_DEPENDENCIES=true
+          export FOX_BUILD_DEVICE=fire
+          export FOX_BUILD_TYPE="${{ inputs.build_type }}"
+          export LC_ALL=C
+          set +e
+          source build/envsetup.sh
+          lunch twrp_fire-bp2a-eng
+          LUNCH_RC=$?
+          set -e
+          if [ "$LUNCH_RC" -ne 0 ]; then
+            echo "ERROR: lunch twrp_fire-bp2a-eng failed with exit code $LUNCH_RC" >&2
+            exit "$LUNCH_RC"
+          fi
+          mka adbd vendorbootimage
+
+      - name: Verify compiled vendor_boot.img and stage artifacts
+        run: |
+          PRODUCT_OUT="${OUT_DIR:-$WORK_DIR/out}/target/product/fire"
+          VENDOR_BOOT_IMG="$PRODUCT_OUT/vendor_boot.img"
+          if [ ! -f "$VENDOR_BOOT_IMG" ]; then
+            echo "ERROR: $VENDOR_BOOT_IMG was not generated!" >&2
+            ls -la "$PRODUCT_OUT" || true
+            exit 1
+          fi
+
+          mkdir -p "$HOME/artifacts"
+          python3 "$WORK_DIR/device/xiaomi/fire/scripts/verify_vendor_boot.py" \
+            "$VENDOR_BOOT_IMG" \
+            --expected-modules-load "$WORK_DIR/device/xiaomi/fire-kernel/vendor_ramdisk/modules.load" \
+            --report "$HOME/verify-report.txt"
+
+          cp -v "$VENDOR_BOOT_IMG" "$HOME/artifacts/"
+          cp -v "$HOME/verify-report.txt" "$HOME/artifacts/"
+          shopt -s nullglob
+          for z in "$PRODUCT_OUT"/OrangeFox-*.zip; do
+            cp -v "$z" "$HOME/artifacts/"
+          done
+          (cd "$HOME/artifacts" && shopt -s nullglob && sha256sum vendor_boot.img OrangeFox-*.zip > SHA256SUMS.txt)
+          ls -lh "$HOME/artifacts"
+          cat "$HOME/artifacts/SHA256SUMS.txt"
+
+      - name: Upload verification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-report
+          path: ~/verify-report.txt
+          if-no-files-found: ignore
+
+      - name: Upload build artifacts
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: orangefox-fire-${{ inputs.build_type }}
+          path: ~/artifacts/
+
+      - name: Create GitHub Release
+        if: inputs.create_release == true && success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="fire-${{ inputs.fox_branch }}-$(date +%Y%m%d-%H%M)"
+          gh release create "$TAG" "$HOME"/artifacts/* \
+            --title "OrangeFox ${{ inputs.build_type }} for Redmi 12 4G (fire)" \
+            --notes "Automated OrangeFox (${{ inputs.fox_branch }}, vendor_boot v3) build for Xiaomi Redmi 12 4G (fire)."
