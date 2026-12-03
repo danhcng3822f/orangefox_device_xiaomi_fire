@@ -212,7 +212,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--device-dir", type=Path, required=True, help="Path to device/xiaomi/fire")
     args = parser.parse_args(argv)
 
-    orig_sz, trimmed_sz = trim_dtb_image(args.kernel_dir / "dtb.img")
+    dtb_path = args.kernel_dir / "dtb.img"
+    orig_sz, trimmed_sz = trim_dtb_image(dtb_path)
+    dtb_dir = args.kernel_dir / "dtb"
+    if dtb_dir.exists():
+        shutil.rmtree(dtb_dir)
+    dtb_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(dtb_path, dtb_dir / "mt6768.dtb")
     added_modules = stage_kernel_modules(args.kernel_dir)
     staged_blobs = stage_vendor_blobs(args.vendor_dir, args.device_dir)
 

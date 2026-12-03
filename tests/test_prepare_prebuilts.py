@@ -224,3 +224,46 @@ def test_stage_vendor_blobs_fails_when_required_blob_missing(tmp_path: Path) -> 
 
     with pytest.raises(FileNotFoundError, match="novatek_ts_fw.bin"):
         prepare_prebuilts.stage_vendor_blobs(vendor_dir, device_dir)
+
+
+def test_main_creates_dtb_dir_for_aosp_board_prebuilt_dtbimage_dir(tmp_path: Path) -> None:
+    kernel_dir = tmp_path / "fire-kernel"
+    ramdisk_dir = kernel_dir / "vendor_ramdisk"
+    dlkm_dir = kernel_dir / "vendor_dlkm"
+    dtb_dir = kernel_dir / "dtb"
+    vendor_dir = tmp_path / "vendor"
+    device_dir = tmp_path / "device"
+
+    ramdisk_dir.mkdir(parents=True)
+    dlkm_dir.mkdir(parents=True)
+    dtb_dir.mkdir(parents=True)
+    device_dir.mkdir(parents=True)
+
+    fdt = _make_fdt(128, b"MT6768\x00")
+    (kernel_dir / "dtb.img").write_bytes(fdt + b"\x00" * 512)
+    (dtb_dir / "stale.dtb").write_bytes(b"STALE")
+
+    (ramdisk_dir / "modules.load").write_text("", encoding="utf-8")
+    (ramdisk_dir / "modules.load.recovery").write_text("", encoding="utf-8")
+    (ramdisk_dir / "modules.dep").write_text("", encoding="utf-8")
+    (dlkm_dir / "modules.dep").write_text("", encoding="utf-8")
+    for mod in prepare_prebuilts.DEFAULT_RECOVERY_MODULE_TARGETS:
+        (dlkm_dir / mod).write_bytes(b"ELF_MOD")
+
+    _populate_mock_vendor(vendor_dir, ta_count=21)
+
+    rc = prepare_prebuilts.main(
+        [
+            "--kernel-dir",
+            str(kernel_dir),
+            "--vendor-dir",
+            str(vendor_dir),
+            "--device-dir",
+            str(device_dir),
+        ]
+    )
+
+    assert rc == 0
+    assert (dtb_dir / "mt6768.dtb").is_file()
+    assert (dtb_dir / "mt6768.dtb").read_bytes() == fdt
+    assert not (dtb_dir / "stale.dtb").exists()
