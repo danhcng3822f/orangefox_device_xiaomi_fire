@@ -44,6 +44,14 @@ jobs:
           docker system prune -af || true
           sudo apt-get clean || true
 
+          sudo fallocate -l 16G /swapfile_build
+          sudo chmod 600 /swapfile_build
+          sudo mkswap /swapfile_build
+          sudo swapon /swapfile_build
+          sudo sysctl -w vm.swappiness=60 || true
+          free -h
+          swapon --show
+
           echo "WORK_DIR=$HOME/fox" >> "$GITHUB_ENV"
           MNT_AVAIL_KB=$(df -Pk /mnt | awk 'NR==2 {print $4}')
           if [ -n "$MNT_AVAIL_KB" ] && [ "$MNT_AVAIL_KB" -ge 14680064 ]; then
@@ -125,6 +133,12 @@ jobs:
           export FOX_BUILD_DEVICE=fire
           export FOX_BUILD_TYPE="${{ inputs.build_type }}"
           export LC_ALL=C
+          export GOGC=50
+          export GOMEMLIMIT=13GiB
+          export _JAVA_OPTIONS="-Xmx4g"
+          free -h
+          swapon --show
+          df -h
           set +e
           source build/envsetup.sh
           lunch twrp_fire-bp2a-eng
@@ -134,7 +148,7 @@ jobs:
             echo "ERROR: lunch twrp_fire-bp2a-eng failed with exit code $LUNCH_RC" >&2
             exit "$LUNCH_RC"
           fi
-          mka adbd vendorbootimage
+          mka -j3 adbd vendorbootimage
 
       - name: Verify compiled vendor_boot.img and stage artifacts
         run: |
