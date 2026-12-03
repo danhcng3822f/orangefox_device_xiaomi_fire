@@ -1,0 +1,15 @@
+# Python / test artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+
+# Superpowers local execution workspace
+.superpowers/
+
+# Staged proprietary & prebuilt binaries (populated at build time by CI / prepare_prebuilts.py)
+recovery/root/vendor/bin/
+recovery/root/vendor/lib64/
+recovery/root/vendor/thh/
+recovery/root/vendor/firmware/
