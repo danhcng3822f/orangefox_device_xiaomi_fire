@@ -76,11 +76,25 @@ jobs:
           git config --global user.name "danhcng3822f"
           git config --global user.email "215089747+danhcng3822f@users.noreply.github.com"
           git config --global color.ui false
+          git config --global http.postBuffer 524288000
+          git config --global http.lowSpeedLimit 1000
+          git config --global http.lowSpeedTime 60
           repo init --depth=1 --no-repo-verify \
             -u https://gitlab.com/OrangeFox/Manifest.git \
             -b "${{ inputs.fox_branch }}" \
             -g default,-mips,-darwin,-notdefault
-          repo sync -c --no-clone-bundle --no-tags --optimized-fetch --prune --force-sync -j"$(nproc --all)"
+          mkdir -p .repo/local_manifests
+          cat <<'EOF' > .repo/local_manifests/exclude_unused.xml
+          <?xml version="1.0" encoding="UTF-8"?>
+          <manifest>
+            <remove-project name="device/mondrian" />
+            <remove-project name="device/sm84xx-common" />
+          </manifest>
+          EOF
+          SYNC_FLAGS="-c --no-clone-bundle --no-tags --optimized-fetch --prune --force-sync --retry-fetches=5"
+          repo sync $SYNC_FLAGS -j"$(nproc --all)" \
+            || (echo "Retrying repo sync with -j2..." && sleep 10 && repo sync $SYNC_FLAGS -j2) \
+            || (echo "Final repo sync retry with -j1..." && sleep 15 && repo sync $SYNC_FLAGS -j1 --fail-fast)
 
       - name: Stage device tree, fire-kernel, and vendor blobs
         run: |
