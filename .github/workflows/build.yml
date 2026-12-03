@@ -32,34 +32,51 @@ jobs:
     timeout-minutes: 360
 
     steps:
-      - name: Maximize disk space and configure output directory
+      - name: Maximize disk space and configure swap
         run: |
+          sudo systemctl stop docker containerd >/dev/null 2>&1 || true
+          docker system prune -af >/dev/null 2>&1 || true
           sudo rm -rf \
             /usr/share/dotnet \
             /usr/local/lib/android \
             /opt/ghc \
-            /opt/hostedtoolcache/CodeQL \
+            /opt/hostedtoolcache \
+            /usr/share/swift \
+            /usr/local/share/powershell \
+            /usr/local/lib/node_modules \
+            /usr/share/miniconda \
+            /opt/az \
+            /opt/microsoft \
             /usr/local/share/boost \
-            /usr/local/.ghcup || true
-          docker system prune -af || true
+            /usr/local/.ghcup \
+            /usr/local/share/chromium \
+            /usr/local/julia* \
+            /usr/lib/jvm \
+            /usr/share/gradle* \
+            /usr/share/maven* \
+            /usr/share/sbt \
+            /usr/local/aws-cli \
+            /usr/local/aws-sam-cli \
+            /var/lib/docker \
+            /var/cache/apt/archives/* || true
           sudo apt-get clean || true
 
-          sudo fallocate -l 16G /swapfile_build
+          if sudo modprobe zram 2>/dev/null && [ -e /sys/block/zram0/disksize ]; then
+            echo zstd | sudo tee /sys/block/zram0/comp_algorithm >/dev/null 2>&1 || true
+            echo 12G | sudo tee /sys/block/zram0/disksize >/dev/null
+            sudo mkswap /dev/zram0 >/dev/null
+            sudo swapon -p 100 /dev/zram0
+          fi
+          sudo fallocate -l 6G /swapfile_build
           sudo chmod 600 /swapfile_build
           sudo mkswap /swapfile_build
-          sudo swapon /swapfile_build
+          sudo swapon -p 10 /swapfile_build
           sudo sysctl -w vm.swappiness=60 || true
+
           free -h
           swapon --show
-
-          echo "WORK_DIR=$HOME/fox" >> "$GITHUB_ENV"
-          MNT_AVAIL_KB=$(df -Pk /mnt | awk 'NR==2 {print $4}')
-          if [ -n "$MNT_AVAIL_KB" ] && [ "$MNT_AVAIL_KB" -ge 14680064 ]; then
-            sudo mkdir -p /mnt/out
-            sudo chown -R "$(id -u):$(id -g)" /mnt/out
-            echo "OUT_DIR=/mnt/out" >> "$GITHUB_ENV"
-          fi
           df -h
+          echo "WORK_DIR=$HOME/fox" >> "$GITHUB_ENV"
 
       - name: Install build dependencies and repo tool
         run: |
@@ -125,6 +142,7 @@ jobs:
 
           rm -rf /tmp/vendor_xiaomi_fire "$WORK_DIR/.repo"
           df -h
+          du -sh "$WORK_DIR" "$WORK_DIR"/prebuilts/* 2>/dev/null | sort -hr | head -n 20 || true
 
       - name: Compile OrangeFox (vendorbootimage)
         run: |
@@ -134,11 +152,12 @@ jobs:
           export FOX_BUILD_TYPE="${{ inputs.build_type }}"
           export LC_ALL=C
           export GOGC=50
-          export GOMEMLIMIT=13GiB
-          export _JAVA_OPTIONS="-Xmx4g"
+          export GOMEMLIMIT=11GiB
+          export _JAVA_OPTIONS="-Xmx3g"
           free -h
           swapon --show
           df -h
+
           set +e
           source build/envsetup.sh
           lunch twrp_fire-bp2a-eng
@@ -148,7 +167,47 @@ jobs:
             echo "ERROR: lunch twrp_fire-bp2a-eng failed with exit code $LUNCH_RC" >&2
             exit "$LUNCH_RC"
           fi
-          mka -j3 adbd vendorbootimage
+
+          rm -f /tmp/disk_watchdog_triggered
+          nice -n 10 ionice -c 2 -n 7 mka -j2 adbd vendorbootimage &
+          MKA_PID=$!
+
+          (
+            while kill -0 "$MKA_PID" 2>/dev/null; do
+              DISK_INFO=$(df -h / | awk 'NR==2 {print $3 "/" $2 " (" $4 " avail, " $5 ")"}')
+              MEM_INFO=$(free -m | awk '/Mem:/ {m=$3 "/" $2 "MB"} /Swap:/ {s=$3 "/" $2 "MB"} END {print "Mem=" m " Swap=" s}')
+              echo "[MONITOR] $(date -u +%H:%M:%SZ) | Disk: $DISK_INFO | $MEM_INFO"
+              AVAIL_KB=$(df -Pk / | awk 'NR==2 {print $4}')
+              if [ -n "$AVAIL_KB" ] && [ "$AVAIL_KB" -lt 3145728 ]; then
+                echo "FATAL: Free disk below 3 GiB ($AVAIL_KB KB) — aborting mka cleanly to preserve CI logs" >&2
+                df -h >&2
+                du -sh "$WORK_DIR" "$WORK_DIR/out" "$WORK_DIR"/out/* 2>/dev/null | sort -hr | head -n 15 >&2 || true
+                touch /tmp/disk_watchdog_triggered
+                pkill -TERM -P "$MKA_PID" 2>/dev/null || true
+                kill -TERM "$MKA_PID" 2>/dev/null || true
+                sleep 3
+                pkill -KILL -P "$MKA_PID" 2>/dev/null || true
+                kill -KILL "$MKA_PID" 2>/dev/null || true
+                break
+              fi
+              sleep 120
+            done
+          ) &
+          MON_PID=$!
+
+          set +e
+          wait "$MKA_PID"
+          MKA_RC=$?
+          set -e
+          kill "$MON_PID" 2>/dev/null || true
+          wait "$MON_PID" 2>/dev/null || true
+
+          df -h
+          free -h
+          if [ -f /tmp/disk_watchdog_triggered ]; then
+            exit 1
+          fi
+          exit "$MKA_RC"
 
       - name: Verify compiled vendor_boot.img and stage artifacts
         run: |
